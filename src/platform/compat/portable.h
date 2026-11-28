@@ -1,21 +1,20 @@
-/* portable.h - the few Windows spellings the platform code uses as plain C,
- * for the targets without Win32 (PS Vita: docs/vita.md).  On Windows it is
- * <windows.h>.  Everything with a behaviour of its own has a port of its own
- * (ini.h: the profile functions; utf.h: the wide strings); what is here is
- * names only. */
+/* portable.h - the Win32 the platform code uses, for the targets without
+ * it (PS Vita: docs/vita.md).  On Windows it is <windows.h>.  Elsewhere:
+ * ini.h (the profile functions), win32_fs.h (files, folders, code pages,
+ * times) and the MSVC runtime's names. */
 #pragma once
 
 #ifdef _WIN32
 #include <windows.h>
 #else
 #include "platform/compat/ini.h"
+#include "platform/compat/win32_fs.h"       /* the files, folders, code pages, times */
+#include "platform/compat/win32_keys.h"     /* the virtual-key codes */
+#include <string.h>                         /* (as <windows.h> brings it) */
+#include <stdlib.h>
 #include <stdint.h>
 #include <strings.h>
 
-#ifndef MAX_PATH
-#define MAX_PATH 260
-#endif
 #define _stricmp  strcasecmp
 #define _strnicmp strncasecmp
-typedef uint32_t DWORD;
 #endif

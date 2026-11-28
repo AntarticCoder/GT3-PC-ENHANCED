@@ -48,7 +48,9 @@ else()
     endif()
 endif()
 add_compile_options(${GT3_VITA_CPU_OPTIONS} -fno-strict-aliasing)
-add_compile_definitions(GT3_VITA=1 ${GT3_VITA_DEFS})
+# (_GNU_SOURCE: newlib's POSIX 2008 and GNU names - strnlen, strcasecmp... -
+# under the strict C++17 the project builds with)
+add_compile_definitions(GT3_VITA=1 _GNU_SOURCE ${GT3_VITA_DEFS})
 
 # ---- the game and the engine: the decompiled C++ ---------------------------------
 # GCC reads the decomp's GNU C++ as written (the prelude maps the port's few
@@ -110,12 +112,32 @@ add_library(gt3_platform STATIC
     ${P}/debug_camera.cpp
     ${P}/clutch_input.cpp
     ${P}/wheel.cpp
-    # the Vita's own (platform/compat: the Win32 profile functions and wide
-    # strings; platform/vita: the C library's paths)
+    # ported over platform/compat (the Win32 they use, on POSIX)
+    ${P}/host_file.cpp
+    ${P}/memcard.cpp
+    ${P}/save_folders.cpp
+    ${P}/disc.cpp
+    ${P}/param_db.cpp
+    ${P}/ui_text.cpp
+    ${P}/input_map.cpp
+    ${P}/pad_pc.cpp
+    ${GT3PC_ROOT}/src/launcher/inflate.cpp
+    # the Vita's own (platform/compat: the Win32 the platform code uses, over
+    # POSIX; platform/vita: the system's side, the screen, the controllers,
+    # the sound output, the C library's paths, and the PC-only tools absent)
     ${P}/compat/ini.cpp
     ${P}/compat/utf.cpp
+    ${P}/compat/win32_fs.cpp
     ${P}/vita/path_wrap.cpp
     ${P}/vita/display.cpp
+    ${P}/vita/window_vita.cpp
+    ${P}/vita/gamepad_vita.cpp
+    ${P}/vita/audio_vita.cpp
+    ${P}/vita/pacing_vita.cpp
+    ${P}/vita/play_time_vita.cpp
+    ${P}/vita/png_image_vita.cpp
+    ${P}/vita/disc_image_none.cpp
+    ${P}/vita/pc_only_vita.cpp
 )
 target_include_directories(gt3_platform PUBLIC ${GT3PC_ROOT}/include ${GT3PC_ROOT}/src)
 target_link_libraries(gt3_platform PUBLIC gt3_sqlite)
@@ -123,10 +145,14 @@ target_link_libraries(gt3_platform PUBLIC gt3_sqlite)
 # ---- the native sound: the SPU2 model, its reverb, the BGM streams -----------------
 add_subdirectory(${GT3PC_ROOT}/src/engine/sound/native ${CMAKE_BINARY_DIR}/sound_native)
 
-# ---- the movies: the MPEG-2 / IPU decoder (the services over it: later) ------------
+# ---- the movies: the MPEG-2 / IPU decoder and the movie services over it; no
+# MP4 movies yet (mp4_none.cpp: the PC's are Media Foundation's) ---------------------
 include(${GT3PC_ROOT}/src/engine/media/native/sources.cmake)
-add_library(gt3_media STATIC ${GT3_MEDIA_NATIVE_SOURCES})
-target_include_directories(gt3_media PUBLIC ${GT3PC_ROOT}/src)
+set(MV ${GT3PC_ROOT}/src/engine/media/native)
+add_library(gt3_media STATIC ${GT3_MEDIA_NATIVE_SOURCES}
+    ${MV}/media_services.cpp ${MV}/mpg_service.cpp ${MV}/still_cache.cpp ${MV}/mp4_none.cpp)
+target_include_directories(gt3_media PUBLIC ${GT3PC_ROOT}/include ${GT3PC_ROOT}/src)
+target_link_libraries(gt3_media PUBLIC gt3_platform gt3_sound_native)
 
 # ---- the renderer: the Vita's own (src/engine/pgl/vita: the GS emulated over
 # vitaGL - its bridge, GS, software VU1, local memory and GPU), over the PC
@@ -180,8 +206,22 @@ if(GT3PC_VITA_EBOOT)
     list(TRANSFORM GT3_VITA_WRAPPED PREPEND "-Wl,--wrap=")
     target_link_options(gt3pc PRIVATE -Wl,-q ${GT3_VITA_WRAPPED})
     vita_create_self(eboot.bin gt3pc UNSAFE)
+    # the package: the LiveArea (8-bit PNGs: src/platform/vita/sce_sys) and the
+    # interface's languages (ui_text.cpp reads app0:lang/<code>.po)
+    set(SS ${GT3PC_ROOT}/src/platform/vita/sce_sys)
+    set(GT3_VITA_FILES
+        FILE ${SS}/icon0.png sce_sys/icon0.png
+        FILE ${SS}/livearea/contents/bg.png sce_sys/livearea/contents/bg.png
+        FILE ${SS}/livearea/contents/startup.png sce_sys/livearea/contents/startup.png
+        FILE ${SS}/livearea/contents/template.xml sce_sys/livearea/contents/template.xml)
+    file(GLOB GT3_VITA_PO ${GT3PC_ROOT}/lang/*.po)
+    foreach(po ${GT3_VITA_PO})
+        get_filename_component(name ${po} NAME)
+        list(APPEND GT3_VITA_FILES FILE ${po} lang/${name})
+    endforeach()
     vita_create_vpk(gt3pc.vpk ${GT3PC_VITA_TITLE_ID} eboot.bin
         VERSION 01.00
         NAME "Gran Turismo 3 A-Spec"
+        ${GT3_VITA_FILES}
     )
 endif()

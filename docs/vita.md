@@ -5,11 +5,12 @@ A port of GT3 PC Enhanced to the PlayStation Vita, built with
 change is either portable code that both builds share or code behind
 `#ifdef _WIN32` / `__vita__`.
 
-**Status: phase 2 of 4.** The game, the engine, the platform core and the
-renderer compile for the Vita, and the renderer passes its test suite on a
-host GPU. The executable doesn't link yet, so there's no `.vpk`: the
-input, audio and file back ends and the movie services are still to come
-(see [Roadmap](#roadmap)). Nothing has run on Vita hardware yet.
+**Status: phase 3 of 4.** `gt3pc.vpk` builds with VitaSDK: `eboot.bin`
+links with every import resolved, and the package holds the LiveArea and
+the interface's languages. The input, audio, file and system back ends are
+in place. **Nothing has run on Vita hardware yet**, so expect the first
+boot to need fixes. The PC's on-screen menus, MP4 movies and disc images
+aren't on the Vita (see [What phase 3 leaves out](#what-phase-3-leaves-out)).
 
 ## Why the Vita fits
 
@@ -38,10 +39,28 @@ cmake --build build-vita -j
 ```
 
 This builds the libraries: `gt3_game`, `gt3_engine`, `gt3_platform`,
-`gt3_sound_native`, `gt3_media` and `gt3_render`. It needs vitaGL and
-vitashark installed in VitaSDK (`vdpm vitaGL`). Once the remaining modules
-exist, `-DGT3PC_VITA_EBOOT=ON` links `eboot.bin` and `gt3pc.vpk`
-(title ID `GT3PC_VITA_TITLE_ID`, `GTPC00003` by default).
+`gt3_sound_native`, `gt3_media` and `gt3_render`. Add
+`-DGT3PC_VITA_EBOOT=ON` to link `eboot.bin` and package
+`build-vita/src/gt3pc.vpk` (title ID `GT3PC_VITA_TITLE_ID`, `GTPC00003` by
+default).
+
+VitaSDK needs these packages (`vdpm` installs them):
+
+- vitaGL and what it needs: vitaShaRK, SceShaccCgExt, math-neon and the
+  taiHEN stubs.
+
+The package holds:
+
+- `eboot.bin`, about 3.4 MB.
+- `sce_sys/param.sfo`.
+- The LiveArea from `src/platform/vita/sce_sys`: `icon0.png`, and `bg.png`,
+  `startup.png` and `template.xml` under `livearea/contents`. They're 8-bit
+  palette PNGs, as the LiveArea requires.
+- `lang/*.po`, the interface's languages.
+
+The port has been built with a VitaSDK compiled from source: GCC 15.2,
+binutils 2.46, and VitaSDK's newlib, pthread-embedded, vita-toolchain and
+vita-headers.
 
 ### Compile check without VitaSDK
 
@@ -76,7 +95,7 @@ cmake --build build-rtest && EGL_PLATFORM=surfaceless build-rtest/vita_render_te
 Ubuntu needs `libegl-dev libgles-dev libegl-mesa0`. `-v` prints every
 check; `--png <folder>` writes each case's picture.
 
-## Installing (once a .vpk exists)
+## Installing
 
 The Vita build doesn't install game files itself. The PC launcher's install
 converts the disc's files: the databases to SQLite, the movies' preview
@@ -87,14 +106,29 @@ frames to PNG, the `.ads` songs to `.wav`. Use it:
    `gt3pc.ini` to `ux0:data/gt3pc/` on the Vita.
 3. Install `gt3pc.vpk` with VitaShell.
 4. The renderer's shaders are compiled on the console by the system's
-   shader compiler: `libshacccg.suprx` must be extracted to `ur0:data/`
-   once, as for every vitaGL program
+   shader compiler: `libshacccg.suprx` must be extracted to
+   `ur0:data/external/` once, as for every vitaGL program
    ([how](https://samilops2.gitbook.io/vita-troubleshooting-guide/shader-compiler/extract-libshacccg.suprx)).
    The compiled shaders are cached in `ux0:data/gt3pc/shader_cache/`.
 
 `ux0:data/gt3pc/` is the Vita's game folder (`paths::kVitaRoot`): the log
 (`gt3pc.log`), the memory cards and the settings live there, as they do
 beside `gt3pc.exe` on the PC.
+
+### Controls
+
+The Vita reads as a gamepad, and `gt3pc.ini`'s gamepad bindings apply to
+it. The default mapping is the DualShock 2's:
+
+| DualShock 2 | Vita | PS TV |
+|---|---|---|
+| L1 / R1 | L / R | L1 / R1 |
+| L2 / R2 | rear touch, upper left / upper right | L2 / R2 |
+| L3 / R3 | rear touch, lower left / lower right | L3 / R3 |
+| everything else | the button of the same name | the same |
+
+On a PS TV, the first two paired controllers are the game's two pads, and
+their motors rumble.
 
 ## How the port is built
 
@@ -136,12 +170,22 @@ which always rounds to nearest, for float arithmetic only under
 | `paths.cpp` | The game folder is `ux0:data/gt3pc/` (`--root` names another) |
 | `log.cpp` | `gt3pc.log` plus the kernel's debug output (`sceClibPrintf`) |
 | `pc_time.cpp` | Calendar arithmetic replaces `SYSTEMTIME`. The Vita's RTC gives the time zone |
-| `heap_arena.cpp` | The game heap comes from the C library's: 192, 128, 96 or 64 MB, whichever fits (`_newlib_heap_size_user`: 330 MB) |
+| `heap_arena.cpp` | The game heap comes from the C library's: 128, 96 or 64 MB, whichever fits (`_newlib_heap_size_user`: 256 MB, leaving the rest to vitaGL) |
 | `settings.cpp`, `language.cpp`, `gcf_tables.cpp`, `sqlite_file.cpp` | Ported |
 | `compat/ini.cpp` | `GetPrivateProfileStringA` and its siblings over a portable INI reader/writer, so `gt3pc.ini` from the PC reads the same. About 190 calls stay as they are |
 | `compat/utf.cpp` | UTF-8 and wide strings: UTF-16 on Windows, UTF-32 on the Vita |
 | `vita/path_wrap.cpp` | About 130 paths are built with Windows' `\`. The executable is linked with `--wrap` for the C library's path functions (`fopen`, `open`, `stat`, `mkdir`, `opendir`, `rename`...), which turn `\` into `/`. That covers SQLite's and libchdr's opens too |
 | `vita/main.cpp` | The entry point: clocks at 444/222/222 MHz, then WinMain's startup order |
+| `compat/win32_fs.cpp` | The Win32 file and text functions the PC's modules call, so `host_file`, `disc`, `memcard`, `save_folders`, `param_db`, `ui_text` and `input_map` build unchanged. `CreateFile`/`ReadFile` use file descriptors and `pread`. `FindFirstFile` uses `opendir` with case-insensitive wildcards. The code pages are UTF-8, Latin-1 and EUC-JP (20932). Errors come from `errno` |
+| `compat/eucjp_table.inc` | JIS X 0208 for EUC-JP, generated with Windows' mappings (`tools/gen_eucjp`) |
+| `ui_text.cpp` | The interface's languages come from `app0:lang/<code>.po`, not Windows resources |
+| `vita/window_vita.cpp` | No window. The process thread runs the loop: it polls the controllers and keeps the screen from dimming, until the game ends |
+| `vita/gamepad_vita.cpp` | `SceCtrl` and `SceTouch` (the rear panel) feed the PC's gamepad tables, so bindings and pressures work as on the PC ([Controls](#controls)) |
+| `vita/audio_vita.cpp` | The native SPU2 at 48 kHz, through the PC's output stage (gain, DC blocker, limiter), into a `SceAudioOut` port by its own thread |
+| `vita/pacing_vita.cpp`, `vita/play_time_vita.cpp` | 59.94 Hz on a 960 x 544 screen; the play time clock |
+| `vita/png_image_vita.cpp` | PNG decoding (every colour type, Adam7) over the launcher's inflate, in place of WIC; saving uses stored deflate |
+| `vita/sqlite_vfs.c` | SQLite is built with `SQLITE_OS_OTHER`: newlib has no Unix layer for it. The database files are opened through stdio, without locks |
+| `vita/disc_image_none.cpp`, `vita/pc_only_vita.cpp`, `media/native/mp4_none.cpp` | What phase 3 leaves out, as "absent" |
 
 ### The renderer (`src/engine/pgl/vita`)
 
@@ -231,34 +275,32 @@ performance risk of the port. The planned remedies are in phase 4.
 
 ## Roadmap
 
-### Phase 3: input, audio and the remaining platform modules
+### What phase 3 leaves out
 
-| Module | Vita back end |
-|---|---|
-| `window.cpp` | The process thread's loop: the system's events (suspend, resume, PS button), `request_close` |
-| `gamepad.cpp`, `pad_pc.cpp`, `input_map.cpp` | `SceCtrl` (with the L2/R2/L3/R3 of a paired controller on a PS TV), the rear touch panel for the extra buttons; keyboard mappings dropped |
-| `audio.cpp` | `SceAudioOut` at 48 kHz on the scheduler's clock (the native SPU2 already builds) |
-| `host_file.cpp`, `disc.cpp`, `memcard.cpp`, `save_folders.cpp` | POSIX file I/O (wide paths through `compat/utf.h`) |
-| `param_db.cpp` | EUC-JP conversion without Windows' code page 20932: a JIS X 0208 table generated at build time |
-| `ui_text.cpp` | The interface's languages from `lang/*.po` files, not Windows resources |
-| `png_image.cpp` | A PNG decoder over the launcher's inflate, not WIC |
-| `overlay.cpp`, `settings_menu.cpp`, the OSDs | Drawn by the GXM back end, driven by the Vita's buttons |
-| SQLite | Built with a VFS fit for the Vita's newlib |
-| `crash.cpp`, `sample_prof.cpp`, `frame_monitor.cpp`, `memstat.cpp` | Minimal or off |
+- **The PC's on-screen tools:** the settings menu, the Esc menu, the
+  cockpit and camera editors, the song changer, the frame monitor and the
+  missing-files alert. The game runs as it does on the PC with them closed;
+  settings come from `gt3pc.ini`.
+- **Modded MP4 movies.** The game's own PSS movies are unaffected.
+- **Playing from a disc image.** Install with the PC launcher.
+- **Crash reports:** a crash is in the log only.
+- **Lens flare occlusion** ([Known differences](#known-differences-from-the-pc-renderer)).
 
-### Phase 4: movies, performance, packaging
+### Phase 4: hardware, movies, performance
 
 - Renderer speed: move the batches that need no clipping into a vertex
   shader (the PC's `vs_vu1_direct`), spread the VU1 work over the Vita's
   three user cores, and use NEON for texture decoding.
 - Renderer fidelity: lens flare occlusion, and 16-bit frame buffers.
 
-- Movies: the PSS (MPEG-2) decoder already builds. Modded MP4 movies need
-  `SceAvPlayer` in place of Media Foundation.
+- First boot on hardware, and the fixes it needs.
+- Movies: modded MP4 movies need `SceAvPlayer` in place of Media
+  Foundation.
+- The settings menu and the Esc menu drawn by the Vita renderer.
 - Performance: the physics worker threads on the Vita's three user cores,
   NEON for the hot loops of texture decoding and the VU1 decoder, and the
   frame rate held at 30 or 60.
-- The `.vpk`: LiveArea assets, the title ID, a release.
+- A release.
 
 ### Licences
 

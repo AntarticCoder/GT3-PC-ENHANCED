@@ -9,6 +9,9 @@
 #include <stdlib.h>                         /* PC (2026-11-07): getenv (GT3PC_HEAP_MB) */
 #include <stdint.h>
 #include <string.h>                         /* memset */
+#ifndef _WIN32
+#include <malloc.h>                         /* memalign */
+#endif
 
 namespace {
 
@@ -47,8 +50,9 @@ void *reserve(uint32_t bytes, bool low)
      * committed pages) */
     if (!low)
         return nullptr;
-    void *p = nullptr;
-    if (posix_memalign(&p, 4096, bytes) != 0)
+    /* (memalign: newlib's, the Vita's C library - it has no posix_memalign) */
+    void *p = memalign(4096, bytes);
+    if (p == nullptr)
         return nullptr;
     memset(p, 0, bytes);
     return p;
