@@ -24,6 +24,9 @@ set(GT3PC_VITA_HEADERS "" CACHE PATH "vita-headers' include folder (GT3PC_TARGET
 # download (a checkout without network access; its sqlite3.h is enough for
 # the compile check).
 set(GT3PC_VITA_SQLITE_DIR "" CACHE PATH "A folder holding sqlite3.h (and sqlite3.c) instead of the download")
+# vitaGL's headers (vitaGL.h, vitashark.h) for the compile check; VitaSDK has
+# them installed (vdpm vitaGL) where its compiler looks.
+set(GT3PC_VITA_GL_INCLUDE "" CACHE PATH "Folders holding vitaGL.h and vitashark.h (GT3PC_TARGET_VITA without VitaSDK)")
 
 if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     message(FATAL_ERROR "The PS Vita build is made with GCC (VitaSDK's arm-vita-eabi-g++)")
@@ -39,6 +42,9 @@ else()
     set(GT3_VITA_DEFS __vita__=1)
     if(GT3PC_VITA_HEADERS)
         include_directories(SYSTEM ${GT3PC_VITA_HEADERS})
+    endif()
+    if(GT3PC_VITA_GL_INCLUDE)
+        include_directories(SYSTEM ${GT3PC_VITA_GL_INCLUDE})
     endif()
 endif()
 add_compile_options(${GT3_VITA_CPU_OPTIONS} -fno-strict-aliasing)
@@ -109,6 +115,7 @@ add_library(gt3_platform STATIC
     ${P}/compat/ini.cpp
     ${P}/compat/utf.cpp
     ${P}/vita/path_wrap.cpp
+    ${P}/vita/display.cpp
 )
 target_include_directories(gt3_platform PUBLIC ${GT3PC_ROOT}/include ${GT3PC_ROOT}/src)
 target_link_libraries(gt3_platform PUBLIC gt3_sqlite)
@@ -121,10 +128,18 @@ include(${GT3PC_ROOT}/src/engine/media/native/sources.cmake)
 add_library(gt3_media STATIC ${GT3_MEDIA_NATIVE_SOURCES})
 target_include_directories(gt3_media PUBLIC ${GT3PC_ROOT}/src)
 
-# ---- the renderer's hardware-independent half: GS texture formats and layouts,
-# the VU1 model decoder, the GS state, pgl_math (the GXM back end: phase 2) ----------
+# ---- the renderer: the Vita's own (src/engine/pgl/vita: the GS emulated over
+# vitaGL - its bridge, GS, software VU1, local memory and GPU), over the PC
+# renderer's hardware-independent half (GS texture formats and layouts, the
+# VU1 model decoder, the GS state, pgl_math) --------------------------------------------
 set(R ${GT3PC_ROOT}/src/engine/pgl/native)
+set(RV ${GT3PC_ROOT}/src/engine/pgl/vita)
 add_library(gt3_render STATIC
+    ${RV}/gsr_record.cpp
+    ${RV}/gsr_exec.cpp
+    ${RV}/gsr_vu1.cpp
+    ${RV}/gsr_vram.cpp
+    ${RV}/gsr_gl.cpp
     ${R}/gs_tex1.cpp
     ${R}/gs_tex_decode.cpp
     ${R}/gs_tex_format.cpp
@@ -136,7 +151,7 @@ add_library(gt3_render STATIC
     ${R}/pgl_state_gs.cpp
     ${R}/pgl_state_prim.cpp
 )
-target_include_directories(gt3_render PUBLIC ${GT3PC_ROOT}/src)
+target_include_directories(gt3_render PUBLIC ${GT3PC_ROOT}/include ${GT3PC_ROOT}/src)
 
 # ---- the executable: eboot.bin and the .vpk ------------------------------------------
 add_custom_target(gt3_vita_libraries ALL DEPENDS gt3_game gt3_engine gt3_platform gt3_sound_native gt3_media gt3_render)
@@ -153,10 +168,12 @@ if(GT3PC_VITA_EBOOT)
         $<TARGET_OBJECTS:gt3_engine>
     )
     target_include_directories(gt3pc PRIVATE ${GT3PC_ROOT}/include ${GT3PC_ROOT}/src ${GT3PC_ROOT}/src/main)
-    target_link_libraries(gt3pc PRIVATE gt3_platform gt3_media gt3_render gt3_sound_native
+    target_link_libraries(gt3pc PRIVATE gt3_render gt3_platform gt3_media gt3_sound_native
+        # vitaGL (LGPL-3.0: docs/vita.md "Licences") and what it needs
+        vitaGL vitashark SceShaccCgExt SceShaccCg_stub mathneon taihen_stub SceKernelDmacMgr_stub
         pthread SceCtrl_stub SceAudio_stub SceAppMgr_stub SceAppUtil_stub ScePower_stub SceRtc_stub
         SceDisplay_stub SceGxm_stub SceSysmodule_stub SceCommonDialog_stub SceTouch_stub SceMotion_stub
-        SceKernelThreadMgr_stub SceLibKernel_stub)
+        SceKernelThreadMgr_stub SceLibKernel_stub m)
     # -q: the relocations vita-elf-create needs; --wrap: the C library's path
     # functions with Windows' '\' (platform/vita/path_wrap.cpp)
     set(GT3_VITA_WRAPPED fopen freopen open stat lstat mkdir rmdir opendir rename remove unlink access truncate)

@@ -2,6 +2,7 @@
 /build/
 /build-vita/
 /build-vita-check/
+/build-rtest/
 
 # Downloaded by the build (cmake/sdl3.cmake, cmake/sqlite.cmake)
 /third_party/

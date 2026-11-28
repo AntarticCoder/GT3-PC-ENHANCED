@@ -20,11 +20,11 @@ namespace {
  * in use; GT3PC_HEAP_MB=N (128 .. 2048) asks for a size of its own first. */
 #ifdef __vita__
 /* PC (Vita, docs/vita.md): the Vita has about 365 MB for the whole program
- * (the newlib heap: vita/main.cpp _newlib_heap_size_user), and the
- * renderer's textures, the sounds and the movies need theirs; the game's
- * heap holds 29 MB in a race (the PS2's 32 MB of memory held everything).
- * GT3PC_HEAP_MB does not exist there. */
-constexpr uint32_t kSizesMb[] = {192, 128, 96, 64};
+ * (the newlib heap, 256 MB: vita/main.cpp _newlib_heap_size_user; the GPU's
+ * pools the rest), and the renderer's VRAM model, the sounds and the movies
+ * need theirs; the game's heap holds 29 MB in a race (the PS2's 32 MB of
+ * memory held everything).  GT3PC_HEAP_MB does not exist there. */
+constexpr uint32_t kSizesMb[] = {128, 96, 64};
 constexpr uint32_t kEnvMinMb = 64, kEnvMaxMb = 256;
 #else
 constexpr uint32_t kSizesMb[] = {768, 512, 384, 256, 128};

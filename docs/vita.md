@@ -5,10 +5,11 @@ A port of GT3 PC Enhanced to the PlayStation Vita, built with
 change is either portable code that both builds share or code behind
 `#ifdef _WIN32` / `__vita__`.
 
-**Status: phase 1 of 4.** The game, the engine and the platform core
-compile for the Vita. The executable doesn't link yet, so there's no
-`.vpk`, because the display, input and audio back ends and the renderer's
-GXM back end are still to come (see [Roadmap](#roadmap)).
+**Status: phase 2 of 4.** The game, the engine, the platform core and the
+renderer compile for the Vita, and the renderer passes its test suite on a
+host GPU. The executable doesn't link yet, so there's no `.vpk`: the
+input, audio and file back ends and the movie services are still to come
+(see [Roadmap](#roadmap)). Nothing has run on Vita hardware yet.
 
 ## Why the Vita fits
 
@@ -37,7 +38,8 @@ cmake --build build-vita -j
 ```
 
 This builds the libraries: `gt3_game`, `gt3_engine`, `gt3_platform`,
-`gt3_sound_native`, `gt3_media` and `gt3_render`. Once the remaining modules
+`gt3_sound_native`, `gt3_media` and `gt3_render`. It needs vitaGL and
+vitashark installed in VitaSDK (`vdpm vitaGL`). Once the remaining modules
 exist, `-DGT3PC_VITA_EBOOT=ON` links `eboot.bin` and `gt3pc.vpk`
 (title ID `GT3PC_VITA_TITLE_ID`, `GTPC00003` by default).
 
@@ -52,7 +54,27 @@ cmake -S . -B build-vita-check -DCMAKE_TOOLCHAIN_FILE=<a toolchain file naming a
 ```
 
 Set `GT3PC_VITA_SQLITE_DIR` to a folder holding `sqlite3.h` when the build
-can't download SQLite.
+can't download SQLite, and `GT3PC_VITA_GL_INCLUDE` to the folders holding
+`vitaGL.h` and `vitashark.h` (the `source` folders of
+[vitaGL](https://github.com/Rinnegatamante/vitaGL) and
+[vitaShaRK](https://github.com/Rinnegatamante/vitaShaRK)).
+
+### The renderer's tests (Linux host)
+
+`tools/vita_render_test` runs the Vita renderer on the host's GPU (Mesa's
+OpenGL ES 2 through EGL, no window) and checks its pictures against the GS's
+own arithmetic:
+
+```bash
+cmake -S tools/vita_render_test -B build-rtest
+```
+
+```bash
+cmake --build build-rtest && EGL_PLATFORM=surfaceless build-rtest/vita_render_test
+```
+
+Ubuntu needs `libegl-dev libgles-dev libegl-mesa0`. `-v` prints every
+check; `--png <folder>` writes each case's picture.
 
 ## Installing (once a .vpk exists)
 
@@ -64,6 +86,11 @@ frames to PNG, the `.ads` songs to `.wav`. Use it:
 2. Copy the PC game folder's `data_US` (or `data_EU`, `data_JP`) folder and
    `gt3pc.ini` to `ux0:data/gt3pc/` on the Vita.
 3. Install `gt3pc.vpk` with VitaShell.
+4. The renderer's shaders are compiled on the console by the system's
+   shader compiler: `libshacccg.suprx` must be extracted to `ur0:data/`
+   once, as for every vitaGL program
+   ([how](https://samilops2.gitbook.io/vita-troubleshooting-guide/shader-compiler/extract-libshacccg.suprx)).
+   The compiled shaders are cached in `ux0:data/gt3pc/shader_cache/`.
 
 `ux0:data/gt3pc/` is the Vita's game folder (`paths::kVitaRoot`): the log
 (`gt3pc.log`), the memory cards and the settings live there, as they do
@@ -116,35 +143,93 @@ which always rounds to nearest, for float arithmetic only under
 | `vita/path_wrap.cpp` | About 130 paths are built with Windows' `\`. The executable is linked with `--wrap` for the C library's path functions (`fopen`, `open`, `stat`, `mkdir`, `opendir`, `rename`...), which turn `\` into `/`. That covers SQLite's and libchdr's opens too |
 | `vita/main.cpp` | The entry point: clocks at 444/222/222 MHz, then WinMain's startup order |
 
+### The renderer (`src/engine/pgl/vita`)
+
+The PC renderer (`src/engine/pgl/native`) runs pgl's recorded commands on
+Direct3D 11. Its PS2 Graphics Synthesizer emulation lives in an HLSL
+ubershader that relies on dual-source blending, integer texel loads and a
+geometry shader. The Vita's GPU has none of those, so the Vita gets its own
+renderer behind the same bridge (`pgl_bridge.h`). It emulates the GS the
+way a PS2 emulator's hardware renderer does, and reuses the PC renderer's
+hardware-independent modules: the GS state translator (`pgl_state_gs`),
+the GS memory layout and texture decoders (`gs_tex_*`) and the VU1 mesh
+decoder (`vif_model`). The PC renderer is unchanged.
+
+| File | Role |
+|---|---|
+| `gsr_record.cpp` | The bridge: the frame's command list, sub-lists, frames, presentation. Execution is synchronous at the kick |
+| `gsr_exec.cpp` | The GS at register level: register writes, the GIF decoder (PACKED, REGLIST, IMAGE), the vertex queue and primitive assembly, the draw state from `pgl::gs::translate`, batching, the effect recipes |
+| `gsr_vu1.cpp` | The VU1 in software: the transform, the lighting programs (DIFFUSE, SPEC2, SPEC4, LOCAL, ENVMTX, ENVMAP, CONST, the flare), morphing, the microcode's clipper, the projection, depth from `w` and culling. It's a port of the PC's `vs_vu1` / `gs_vu1` shaders |
+| `gsr_vram.cpp` | The GS's 4 MB local memory on the CPU, uploads, Tex1 sets, VRAM-less texture sources, the CLUT, the texture cache (invalidated by per-page write serials), render targets by base block, readbacks |
+| `gsr_gl.cpp` | The GPU: OpenGL ES 2 through vitaGL on the Vita, Mesa on a host. The GS pixel pipeline is one GLSL ES 1.00 program compiled in variants |
+| `platform/vita/display.cpp` | vitaGL start-up, the swap, the shader cache |
+
+Every primitive becomes GS window vertices drawn with `w = 1`, and the
+texture coordinate is divided by Q per pixel. That makes texturing
+perspective-correct and colours screen-linear, as on the GS. Render targets
+are kept at the GS's own resolution (640 x 448 for a frame) and scaled to
+the 960 x 544 screen when presented. Race views with their own aspect fill
+the screen; 4:3 pictures get bars.
+
+What the GPU lacks is done differently:
+
+- **No dual-source blending.** A blend that uses the GS's C (`As / 128`,
+  `FIX / 128`) gets C in the alpha output and writes colour only. A second
+  pass then writes the frame's alpha (`As`, which the GS never blends), with
+  the depth test `EQUAL` where the first pass wrote depth.
+- **No flat varyings.** A flat primitive's vertices carry the kicking
+  vertex's colour.
+- **No destination reads.** DATE and the shader form of `C = Ad` read a
+  copy of the target.
+- **No geometry shader.** The VU1's clipper runs on the CPU.
+
+#### Tested
+
+`tools/vita_render_test` (260 checks) passes on Mesa's llvmpipe:
+
+- the GS's pixel-centre rule
+- Gouraud and flat shading
+- every texture function
+- STQ perspective
+- the swizzled CSM1 CLUT
+- every blend selector combination against `gsBlendChannel`
+- alpha test with every AFAIL mode
+- Z24 depth
+- fog
+- FBMSK and FBA
+- DATE
+- render-to-texture
+- GIF PACKED and A+D
+- VU1 projection, culling and clipping
+- presentation
+
+The renderer also compiles for the Cortex-A9 against the real vitaGL and
+GXM headers.
+
+#### Known differences from the PC renderer
+
+- **Lens flare occlusion isn't tested.** OpenGL ES 2 can't read a depth
+  buffer back, so the flare is always treated as visible, even when
+  something covers the sun.
+- **Blend weights above 1.0 saturate.** `C = As` above 0x80 in a blend form
+  saturates at 1.0, exactly as in the PC renderer.
+- **Some target formats are approximated.** A target sampled as an indexed
+  texture is read from memory, which can be stale; the plane split is the
+  one case done properly. 16-bit frame buffers are drawn in RGBA8.
+- **Some rare GS operations are skipped**, each logged once: drawing into
+  the frame's own Z buffer, and local→host / local→local transfers inside
+  GIF blocks.
+- **PC-only features are absent:** upscaling, MSAA, AGSS, FXAA, texture
+  replacement, vector fonts, MP4 movies on the GPU, and the PC's
+  performance machinery.
+
+#### Not yet known: speed
+
+The software VU1 transforms and lights every model vertex on one 444 MHz
+core. That is the PS2's own division of the work, but it's the biggest
+performance risk of the port. The planned remedies are in phase 4.
+
 ## Roadmap
-
-### Phase 2: display and renderer
-
-The renderer (`src/engine/pgl/native`, about 25,000 lines) is pgl's native
-side on Direct3D 11. It's a PS2 Graphics Synthesizer emulator built around
-one HLSL ubershader (`pgl_d3d.cpp`): texture formats and CLUTs read with
-integer `Load`s, alpha test, destination alpha, fog, MSAA resolves, depth
-written from pixel shaders, and a geometry shader. The hardware-independent
-half already builds for the Vita: GS texture formats, layouts and decoding,
-the VU1 model decoder, the GS state, and the math.
-
-The Vita back end draws through GXM (or vitaGL over it), at 960 x 544:
-
-- `platform/vita/display.cpp`: the GXM context and display buffers
-  (`platform/vita/display.h`).
-- The command list's executor, `pgl_exec.cpp`'s D3D calls, behind a back end
-  interface with a D3D 11 and a GXM implementation.
-- The shaders in Cg for the SGX543, which has no integer texel loads and no
-  geometry shaders:
-  - CLUT textures expanded to RGBA when they're uploaded, not looked up in
-    the shader.
-  - Sprites expanded to quads on the CPU.
-  - Depth written from the shader replaced with depth-tested copies.
-  - MSAA through GXM's own 4x.
-- Render targets: the GS's frame buffers as GXM color surfaces; the
-  framebuffer feedback effects (bloom, the road's reflection) as copies.
-- The PC's quality options that don't fit the Vita are off: supersampling,
-  AGSS, FXAA, high-resolution reflections.
 
 ### Phase 3: input, audio and the remaining platform modules
 
@@ -163,12 +248,23 @@ The Vita back end draws through GXM (or vitaGL over it), at 960 x 544:
 
 ### Phase 4: movies, performance, packaging
 
+- Renderer speed: move the batches that need no clipping into a vertex
+  shader (the PC's `vs_vu1_direct`), spread the VU1 work over the Vita's
+  three user cores, and use NEON for texture decoding.
+- Renderer fidelity: lens flare occlusion, and 16-bit frame buffers.
+
 - Movies: the PSS (MPEG-2) decoder already builds. Modded MP4 movies need
   `SceAvPlayer` in place of Media Foundation.
 - Performance: the physics worker threads on the Vita's three user cores,
   NEON for the hot loops of texture decoding and the VU1 decoder, and the
   frame rate held at 30 or 60.
 - The `.vpk`: LiveArea assets, the title ID, a release.
+
+### Licences
+
+vitaGL and vitaShaRK are LGPL-3.0. A `.vpk` that links them statically has
+to let its users relink it against modified versions of them, for example
+by shipping the program's object files.
 
 ### Out of scope
 

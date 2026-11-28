@@ -26,12 +26,14 @@
 #include <stdio.h>
 #include <string>
 
-/* The C library's heap: the whole program's memory but for the code and
- * the stacks (the game's heap arena of heap_arena.cpp is taken from it, the
- * renderer's textures, the sound and the movies too).  About 365 MB are the
- * application's in the Vita's default memory layout. */
+/* The C library's heap: the program's memory but for the code, the stacks
+ * and the GPU's (the game's heap arena of heap_arena.cpp is taken from it,
+ * the renderer's decoded memory, the sound and the movies too).  About 365
+ * MB are the application's in the Vita's default memory layout; vitaGL's
+ * pools take what this leaves (display.cpp: the render targets and the
+ * textures). */
 extern "C" {
-int _newlib_heap_size_user = 330 * 1024 * 1024;
+int _newlib_heap_size_user = 256 * 1024 * 1024;
 /* the process's own thread: the system's side only (the game threads have
  * their stacks of their own: scheduler.cpp) */
 unsigned int sceUserMainThreadStackSize = 1 * 1024 * 1024;
