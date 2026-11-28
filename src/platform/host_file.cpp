@@ -5,7 +5,7 @@
 #include "platform/paths.h"
 #include "platform/settings.h"
 
-#include <windows.h>
+#include "platform/compat/portable.h"      /* <windows.h>; PC (Vita): compat/win32_fs.h */
 
 #include <ctype.h>
 #include <stdio.h>

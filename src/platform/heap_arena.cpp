@@ -2,9 +2,16 @@
 #include "platform/heap_arena.h"
 #include "platform/log.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <stdlib.h>                         /* PC (2026-11-07): getenv (GT3PC_HEAP_MB) */
+#include <stdint.h>
+#include <string.h>                         /* memset */
+#ifndef _WIN32
+#include <malloc.h>                         /* memalign */
+#endif
 
 namespace {
 
@@ -14,19 +21,42 @@ namespace {
  * texture decode's new threw bad_alloc at 4071 MB in use, platform/
  * memstat.h), the arena, committed whole, holding 1.5 GB of it with 29 MB
  * in use; GT3PC_HEAP_MB=N (128 .. 2048) asks for a size of its own first. */
+#ifdef __vita__
+/* PC (Vita, docs/vita.md): the Vita has about 365 MB for the whole program
+ * (the newlib heap, 256 MB: vita/main.cpp _newlib_heap_size_user; the GPU's
+ * pools the rest), and the renderer's VRAM model, the sounds and the movies
+ * need theirs; the game's heap holds 29 MB in a race (the PS2's 32 MB of
+ * memory held everything).  GT3PC_HEAP_MB does not exist there. */
+constexpr uint32_t kSizesMb[] = {128, 96, 64};
+constexpr uint32_t kEnvMinMb = 64, kEnvMaxMb = 256;
+#else
 constexpr uint32_t kSizesMb[] = {768, 512, 384, 256, 128};
 constexpr uint32_t kEnvMinMb = 128, kEnvMaxMb = 2048;
+#endif
 void *g_arena;
 uint32_t g_size;
 
 void *reserve(uint32_t bytes, bool low)
 {
+#ifdef _WIN32
     void *p = VirtualAlloc(nullptr, bytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     if (p != nullptr && low && (uintptr_t)p + bytes > 0x80000000u) {
         VirtualFree(p, 0, MEM_RELEASE);
         return nullptr;
     }
     return p;
+#else
+    /* (one pass is enough: no large-address split; zeroed, as Windows'
+     * committed pages) */
+    if (!low)
+        return nullptr;
+    /* (memalign: newlib's, the Vita's C library - it has no posix_memalign) */
+    void *p = memalign(4096, bytes);
+    if (p == nullptr)
+        return nullptr;
+    memset(p, 0, bytes);
+    return p;
+#endif
 }
 
 } // namespace

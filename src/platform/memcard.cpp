@@ -5,7 +5,7 @@
 #include "platform/save_folders.h"             /* PC (2026-11-15): the save folders */
 #include "sifdev.h"
 
-#include <windows.h>
+#include "platform/compat/portable.h"      /* <windows.h>; PC (Vita): compat/win32_fs.h */
 
 #include <algorithm>
 #include <mutex>

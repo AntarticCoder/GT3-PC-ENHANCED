@@ -4,7 +4,19 @@
 #include "platform/log.h"
 #include "platform/save_folders.h"             /* PC (2026-11-15) */
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+/* PC (Vita, docs/vita.md): the game folder is ux0:data/gt3pc (kVitaRoot);
+ * the paths keep Windows' '\' (the C library's path functions turn them to
+ * '/': platform/vita/path_wrap.cpp), the ini files are read by
+ * platform/compat/ini.cpp. */
+#include "platform/compat/ini.h"
+#include <strings.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#define _stricmp strcasecmp
+#endif
 
 #include <stdio.h>
 #include <string.h>
@@ -43,8 +55,13 @@ void read_marker(const std::string &path)
 
 bool file_exists(const std::string &p)
 {
+#ifdef _WIN32
     DWORD a = GetFileAttributesA(p.c_str());
     return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+#else
+    struct stat st;
+    return stat(p.c_str(), &st) == 0 && !S_ISDIR(st.st_mode);
+#endif
 }
 
 std::string with_slash(std::string s)
@@ -56,21 +73,50 @@ std::string with_slash(std::string s)
 
 std::string full_path(const std::string &p)
 {
+#ifdef _WIN32
     char buf[MAX_PATH * 2];
     DWORD n = GetFullPathNameA(p.c_str(), sizeof(buf), buf, nullptr);
     return n ? std::string(buf, n) : p;
+#else
+    /* (the Vita's paths are absolute: ux0:...) */
+    return p;
+#endif
+}
+
+/* The executable's folder, with its '\'. */
+std::string exe_folder(int argc, char **argv)
+{
+#if defined(_WIN32)
+    (void)argc;
+    (void)argv;
+    char exe[MAX_PATH * 2];
+    GetModuleFileNameA(nullptr, exe, sizeof(exe));
+    char *slash = strrchr(exe, '\\');
+    if (slash)
+        slash[1] = 0;
+    return exe;
+#elif defined(__vita__)
+    /* the game folder: --root <folder> (a second copy of the game files, a
+     * mod's), else kVitaRoot */
+    for (int i = 1; i + 1 < argc; i++)
+        if (strcmp(argv[i], "--root") == 0)
+            return with_slash(argv[i + 1]);
+    return kVitaRoot;
+#else
+    /* (a development host: the program's folder) */
+    char exe[1024];
+    const ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+    std::string s = n > 0 ? std::string(exe, (size_t)n) : (argc > 0 ? argv[0] : "./");
+    const size_t slash = s.find_last_of('/');
+    return slash == std::string::npos ? std::string(".\\") : s.substr(0, slash) + "\\";
+#endif
 }
 
 } // namespace
 
 bool init(int argc, char **argv)
 {
-    char exe[MAX_PATH * 2];
-    GetModuleFileNameA(nullptr, exe, sizeof(exe));
-    char *slash = strrchr(exe, '\\');
-    if (slash)
-        slash[1] = 0;
-    g_gameDir = exe;
+    g_gameDir = exe_folder(argc, argv);
 
     /* PC (2026-11-14): the settings file - another launcher's with --shared
      * (this engine was started from its selector) - and the engine's own */
@@ -115,7 +161,9 @@ bool init(int argc, char **argv)
     for (const char *v : {"US", "EU", "JP"})
         candidates.push_back(g_gameDir + kDataFolder + "_" + v + "\\");
     candidates.push_back(g_gameDir + kDataFolder + "\\");
+#ifdef _WIN32
     candidates.push_back(with_slash(full_path(g_gameDir + "..\\..\\gt3_disc\\files\\data")));
+#endif
     for (const std::string &c : candidates)
         if (file_exists(c + kInstallMarker)) {
             g_dataFolder = with_slash(full_path(c));

@@ -4,7 +4,7 @@
 #include "platform/log.h"
 #include "platform/ui_text_check.h"           /* the rule a translation keeps (tools/lang_sync's too) */
 
-#include <windows.h>
+#include "platform/compat/portable.h"      /* <windows.h>; PC (Vita): compat/win32_fs.h */
 
 #include <atomic>
 #include <cctype>
@@ -202,6 +202,7 @@ const Catalogue *load(int lang)
         for (; code[i] != '\0' && i + 1 < sizeof(name); i++)
             name[i] = (char)toupper((unsigned char)code[i]);
         name[i] = '\0';
+#ifdef _WIN32
         HMODULE m = GetModuleHandleA(nullptr);
         HRSRC r = FindResourceA(m, name, "GT3LANG");
         HGLOBAL h = r != nullptr ? LoadResource(m, r) : nullptr;
@@ -210,6 +211,22 @@ const Catalogue *load(int lang)
             parse(*c, data, SizeofResource(m, r), code);
             c->present = true;
         }
+#else
+        /* PC (Vita, docs/vita.md): the catalogues are files of the package
+         * (lang/<code>.po: cmake/vita.cmake), not resources */
+        (void)name;
+        const std::string path = std::string("app0:lang/") + code + ".po";
+        if (FILE *f = fopen(path.c_str(), "rb")) {
+            std::string buf;
+            char chunk[4096];
+            size_t got;
+            while ((got = fread(chunk, 1, sizeof(chunk), f)) > 0)
+                buf.append(chunk, got);
+            fclose(f);
+            parse(*c, buf.data(), buf.size(), code);
+            c->present = true;
+        }
+#endif
         pclog::write("ui_text: %s: %d translations%s", code, c->count, c->present ? "" : " (no catalogue built in)");
     }
     g_cats[lang] = c;

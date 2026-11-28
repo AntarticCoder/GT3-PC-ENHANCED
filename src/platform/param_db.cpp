@@ -1,7 +1,7 @@
 /* param_db.cpp - GT3's database folder as SQLite (param_db.h). */
 #include "platform/param_db.h"
 
-#include <windows.h>
+#include "platform/compat/portable.h"      /* <windows.h>; PC (Vita): compat/win32_fs.h */
 
 #include <sqlite3.h>
 

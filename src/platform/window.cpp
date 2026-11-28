@@ -604,6 +604,11 @@ bool closing()
     return g_closing;
 }
 
+void request_close()
+{
+    PostMessageW(handle(), WM_CLOSE, 0, 0);
+}
+
 bool key_down(int vk)
 {
     return vk >= 0 && vk < 256 && g_focus && g_keys[vk] != 0;

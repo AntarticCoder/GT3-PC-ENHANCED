@@ -11,7 +11,10 @@
 
 #include <float.h>                              /* __control87_2 */
 #include <stdlib.h>                             /* getenv, atoi */
+#if defined(_M_IX86) || defined(__i386__) || defined(_M_X64) || defined(__x86_64__)
+#define PC_FPU_X86 1
 #include <emmintrin.h>                          /* _mm_pause, _mm_getcsr, _mm_setcsr */
+#endif
 
 namespace {
 
@@ -20,7 +23,25 @@ enum { kMaxWorkers = 16 };
 /* The x87 control word bits a job takes from its caller: the exception
  * masks, the rounding and the precision.  (The SSE unit's MXCSR is copied
  * whole: its rounding, flush-to-zero and denormals-are-zero.) */
+#ifdef PC_FPU_X86
 const unsigned int kX87Mask = _MCW_EM | _MCW_RC | _MCW_PC;
+#else
+/* PC (Vita, docs/vita.md): ARM VFP's FPSCR carries the whole mode - its
+ * rounding (RMode, bits 22-23) and flush-to-zero (FZ, bit 24) are passed in
+ * `x87', `csr' unused. */
+const unsigned int kX87Mask = 0x01C00000u;
+
+inline unsigned int arm_fpscr()
+{
+    unsigned int v;
+    __asm__ volatile("vmrs %0, fpscr" : "=r"(v));
+    return v;
+}
+inline void arm_set_fpscr(unsigned int v)
+{
+    __asm__ volatile("vmsr fpscr, %0" : : "r"(v));
+}
+#endif
 
 /* The pool's job (one at a time).  The plain fields are written under mtx
  * while no worker is inside a job; a worker copies them under mtx. */
@@ -47,10 +68,15 @@ int   g_workers = -1;                       /* -1: GT3PC_PHYSICS_THREADS not rea
 /* This thread in the FPU mode of the job's caller. */
 void use_fpu_mode(unsigned int x87, unsigned int csr)
 {
+#ifdef PC_FPU_X86
     unsigned int cur = 0;
 
     __control87_2(x87, kX87Mask, &cur, nullptr);
     _mm_setcsr(csr);
+#else
+    (void)csr;
+    arm_set_fpscr((arm_fpscr() & ~kX87Mask) | (x87 & kX87Mask));
+#endif
 }
 
 /* Takes the job's cars until none is left. */
@@ -73,8 +99,13 @@ void wait_zero(std::atomic<int> *n)
     int spins = 0;
 
     while (n->load(std::memory_order_acquire) != 0) {
-        if (++spins < 4000)
+        if (++spins < 4000) {
+#ifdef PC_FPU_X86
             _mm_pause();
+#else
+            __asm__ volatile("yield");
+#endif
+        }
         else
             std::this_thread::yield();
     }
@@ -154,7 +185,11 @@ void pc_physics_run(PcCarJob job, void *ctx, int first, int last)
             job(ctx, i);
         return;
     }
+#ifdef PC_FPU_X86
     __control87_2(0, 0, &x87, nullptr);
+#else
+    x87 = arm_fpscr();
+#endif
     {
         std::lock_guard<std::mutex> lock(p->mtx);
 
@@ -162,7 +197,11 @@ void pc_physics_run(PcCarJob job, void *ctx, int first, int last)
         p->ctx = ctx;
         p->last = last;
         p->x87 = x87 & kX87Mask;
+#ifdef PC_FPU_X86
         p->csr = _mm_getcsr() & ~0x3Fu;     /* (the sticky exception flags not passed on) */
+#else
+        p->csr = 0;
+#endif
         p->next.store(first, std::memory_order_relaxed);
         p->left.store(last - first, std::memory_order_relaxed);
         p->open = true;

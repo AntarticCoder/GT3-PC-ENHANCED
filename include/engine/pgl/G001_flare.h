@@ -927,7 +927,7 @@ int  fmt_put_octal(PglPutcFunc put, int flags, int width, int prec, u64 v,
                    int sign);                               /* 0x0024D9C0 */
 int  fmt_put_hex(PglPutcFunc put, int flags, int width, int prec, u64 v,
                  int conv);                                 /* 0x0024DA38 */
-int  fmt_vprintf(PglPutcFunc put, const u8 *fmt, const u8 *args); /* 0x0024DB30 %d %u %t %o %i %x %X %c %s */
+int  fmt_vprintf(PglPutcFunc put, const u8 *fmt, va_list args); /* 0x0024DB30 %d %u %t %o %i %x %X %c %s */
 
 /* vu1_lighting.c */
 void vifmodel_draw_lit(const VifModel *m, u32 prog);        /* 0x0024E2B8 */

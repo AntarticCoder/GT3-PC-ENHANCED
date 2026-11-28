@@ -3,7 +3,7 @@
 #include "platform/sqlite_file.h"
 
 #include <sqlite3.h>
-#include <windows.h>
+#include "platform/compat/utf.h"           /* PC (Vita): the wide path in UTF-8 */
 
 namespace sqlite_file {
 namespace {
@@ -11,12 +11,7 @@ namespace {
 /* (sqlite3_open_v2 takes UTF-8, which spells any file's name) */
 std::string utf8(const wchar_t *w)
 {
-    const int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
-    if (n <= 1)
-        return std::string();
-    std::string s((size_t)n - 1, '\0');
-    WideCharToMultiByte(CP_UTF8, 0, w, -1, &s[0], n, nullptr, nullptr);
-    return s;
+    return pcutf::to_utf8(w);               /* PC (Vita): UTF-16 or UTF-32 alike */
 }
 
 } // namespace

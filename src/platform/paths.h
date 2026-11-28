@@ -33,6 +33,10 @@ constexpr const char *kDataFolder = "data";
 constexpr const char *kInstallMarker = "gt3pc_install.txt";
 /* The disc images' data folders are in this folder of the game's. */
 constexpr const char *kDiscsFolder = "discs";
+/* PC (Vita, docs/vita.md): the game folder on the PS Vita - the folder the
+ * PC's game folder is copied to (gt3pc.ini, data_US\ ...), '\' kept as
+ * everywhere else. */
+constexpr const char *kVitaRoot = "ux0:data\\gt3pc\\";
 
 /* Resolves the folders from the command line; false (with a message in
  * the log) when no installed data folder is found. */

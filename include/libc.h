@@ -24,6 +24,20 @@
 #include <ctype.h>
 #include <math.h>
 #include <errno.h>
+#if defined(__cplusplus) && !defined(_MSC_VER)
+/* PC (Vita / GCC): libstdc++'s <cstdlib>, <cstdio>, <cmath> and <cstring>
+ * #undef the C names (malloc, free, printf, rand, qsort, sinf...) before
+ * their using-declarations.  Included here, before the mappings below, their
+ * guards keep a later #include of them from undoing the mappings - a game
+ * file including <algorithm> after this would otherwise call the C
+ * library's heap and rand silently.  (MSVC's headers #undef nothing.) */
+#include <cstdlib>
+#include <cstdio>
+#include <cstring>
+#include <cmath>
+#include <cctype>
+#include <cstdarg>
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -85,7 +99,21 @@ float  pc_tanf(float x);
 #define tanf        pc_tanf
 #undef  RAND_MAX
 #define RAND_MAX    0x7FFFFFFF
+#ifdef _MSC_VER
 #define strcasecmp  _stricmp
 #define strncasecmp _strnicmp
+#endif
+
+#if defined(__cplusplus) && !defined(_MSC_VER)
+/* PC (Vita / GCC): `std::rand ()' and the like name the mapped functions,
+ * as MSVC's using-declarations (taken after the mappings) have them. */
+namespace std {
+using ::pc_malloc; using ::pc_free; using ::pc_realloc; using ::pc_calloc;
+using ::pc_qsort; using ::pc_printf; using ::pc_vprintf; using ::pc_sprintf;
+using ::pc_vsprintf; using ::pc_rand; using ::pc_srand;
+using ::pc_atan2f; using ::pc_atanf; using ::pc_cosf; using ::pc_expf;
+using ::pc_logf; using ::pc_powf; using ::pc_sinf; using ::pc_tanf;
+}
+#endif
 
 #endif /* BOOT_LIBC_H */

@@ -31,6 +31,10 @@ int  run_message_loop();
 /* Client area size (changes when the window is resized or its mode changes). */
 void client_size(int *w, int *h);
 bool closing();
+/* PC (Vita, docs/vita.md): asks the window to close, from any thread (the
+ * game's main returning) - run_message_loop then returns.  (Windows: a
+ * WM_CLOSE posted to it.) */
+void request_close();
 
 /* Keyboard state for the pad backend: true while the virtual key is down
  * and the window has the focus.  The mouse's buttons are keys too

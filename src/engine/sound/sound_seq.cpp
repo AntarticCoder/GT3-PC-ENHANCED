@@ -530,13 +530,16 @@ int snd_voice_alloc(int priority)
     }
 
     if (best != NULL) {
-        s8 *owner = best->owner;
+        {   /* PC: its own block - the goto above may not jump over owner's
+             * initialization (GCC: ill-formed C++) */
+            s8 *owner = best->owner;
 
-        if (owner != NULL) {
-            if (snd_trace_level() >= 2)             /* PC: the trace's note */
-                snd_trace_lost(owner, SND_LOST_STOLEN, bestIdx, best->priority, priority);
-            best->owner = NULL;
-            *owner = -1;
+            if (owner != NULL) {
+                if (snd_trace_level() >= 2)         /* PC: the trace's note */
+                    snd_trace_lost(owner, SND_LOST_STOLEN, bestIdx, best->priority, priority);
+                best->owner = NULL;
+                *owner = -1;
+            }
         }
         best->dirty = 0;
         best->keyOffReq = 1;

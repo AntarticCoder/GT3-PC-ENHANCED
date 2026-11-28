@@ -34,5 +34,18 @@ if(NOT TARGET gt3_sqlite)
     # SQLite keeps the sizes itself)
     target_compile_definitions(gt3_sqlite PRIVATE SQLITE_OMIT_LOAD_EXTENSION SQLITE_DQS=0 SQLITE_DEFAULT_MEMSTATUS=0
                                SQLITE_OMIT_DEPRECATED SQLITE_OMIT_SHARED_CACHE SQLITE_WITHOUT_MSIZE)
-    target_compile_options(gt3_sqlite PRIVATE /W0)
+    if(MSVC)
+        target_compile_options(gt3_sqlite PRIVATE /W0)
+    else()
+        target_compile_options(gt3_sqlite PRIVATE -w)
+    endif()
+    if(VITA OR GT3PC_TARGET_VITA)
+        # PC (Vita, docs/vita.md): no Unix layer under SQLite - its files
+        # through the C library's (src/platform/vita/sqlite_vfs.c); no WAL
+        # (shared memory), temporary tables in memory; no lock of its own
+        # (the game's threads take turns: platform/scheduler.h)
+        target_sources(gt3_sqlite PRIVATE ${GT3PC_ROOT}/src/platform/vita/sqlite_vfs.c)
+        target_compile_definitions(gt3_sqlite PRIVATE SQLITE_OS_OTHER=1 SQLITE_THREADSAFE=0 SQLITE_OMIT_WAL
+                                   SQLITE_TEMP_STORE=3)
+    endif()
 endif()
