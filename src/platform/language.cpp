@@ -6,6 +6,7 @@
 #include "platform/settings.h"
 #include "platform/ui_text.h"                  /* PC (2026-11-16): the interface's languages (N_) */
 
+#include "platform/compat/portable.h"      /* PC (Vita): _stricmp */
 #include <string.h>
 
 #include <mutex>

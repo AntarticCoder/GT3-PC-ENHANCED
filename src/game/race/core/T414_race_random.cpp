@@ -23,12 +23,23 @@ static RaceRandom g_00353250;                   /* 0x00353250 */
  * CPU's time-stamp counter (docs/system.md 2.5).  The intrinsic is declared
  * here, not through <intrin.h> (game files include no compiler library
  * headers). */
+#ifdef _MSC_VER
 extern "C" unsigned __int64 __rdtsc(void);
 #pragma intrinsic(__rdtsc)
 static inline u32 cop0_random(void)
 {
     return (u32)(__rdtsc() % 48);
 }
+#else
+/* PC (Vita, docs/vita.md): ARM's cycle counter is not readable from user
+ * mode; the platform's monotonic clock in nanoseconds (pc_time.cpp) is as
+ * free-running a source. */
+extern "C" unsigned long long pc_clock_ns(void);
+static inline u32 cop0_random(void)
+{
+    return (u32)(pc_clock_ns() % 48);
+}
+#endif
 
 // FUNC 0x00211A00 RaceRandom::RaceRandom
 //   Random() stores the seed 0x87654321 first (overwritten by randomize).

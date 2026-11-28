@@ -1,5 +1,7 @@
 # Build output
 /build/
+/build-vita/
+/build-vita-check/
 
 # Downloaded by the build (cmake/sdl3.cmake, cmake/sqlite.cmake)
 /third_party/

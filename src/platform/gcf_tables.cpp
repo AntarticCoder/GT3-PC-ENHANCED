@@ -1,6 +1,7 @@
 /* gcf_tables.cpp - the product configs as SQLite tables (gcf_tables.h). */
 #include "platform/gcf_tables.h"
 
+#include "platform/compat/portable.h"      /* PC (Vita): _stricmp */
 #include <sqlite3.h>
 
 #include <algorithm>

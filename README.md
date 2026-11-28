@@ -8,6 +8,11 @@ Based on the `GT3 Enhanced engine` from the [Gran Turismo 3 Decompilation](https
 
 Thank you @MisukaM @Hatersbby for testing
 
+## PS Vita port (in progress)
+A port to the PlayStation Vita is under way: the game, the engine and the platform core
+already compile for its ARM CPU (it does not run yet). See [docs/vita.md](docs/vita.md) for its status, how to build it,
+and what is left.
+
 ## How to install
 Download the compiled package, or compile from the source code with `build.cmd`.
 Then open the launcher, extract the game files from any of the three main versions
